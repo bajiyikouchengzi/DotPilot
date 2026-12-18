@@ -29,7 +29,9 @@ DotPilot 把隐藏目录按应用和用途归类，展示空间占用、增长�
 
 ## 快速启动
 
-当前仓库提供源码。准备好 **Node.js 22.18+ 或 24、npm、Rust stable**，以及对应平台的桌面构建依赖：
+从 [GitHub Releases](https://github.com/bajiyikouchengzi/DotPilot/releases/latest) 下载安装包：macOS 通用版（Apple Silicon 和 Intel）选 `.dmg`，Windows x64 选 `.exe`，Debian / Ubuntu amd64 选 `.deb`。每个版本附带 `SHA256SUMS.txt` 校验文件。
+
+如需从源码运行，请准备好 **Node.js 22.18+ 或 24、npm、Rust stable**，以及对应平台的桌面构建依赖：
 
 | 平台 | 还需要 | 扫描范围 |
 | --- | --- | --- |
@@ -115,6 +117,8 @@ npm run build
 cargo test --manifest-path src-tauri/Cargo.toml --locked
 npm run tauri build
 ```
+
+发布新版本时，先同步更新前端、Rust 和 Tauri 的版本号及锁文件并提交，再推送与应用版本一致的标签（例如 `git tag v2.4.0 && git push origin v2.4.0`）。三个平台测试与打包全部通过后，GitHub Actions 自动创建 Release。
 
 桌面构建产物位于 `src-tauri/target/release/bundle/`。仅构建 macOS 应用可运行 `npm run tauri build -- --bundles app`。
 

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     tags:
-      - 'v*'
+      - '[vV][0-9]*'
   pull_request:
 
 permissions:
@@ -17,19 +17,30 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            bundles: app
+            bundles: dmg
+            args: --target universal-apple-darwin
           - os: windows-latest
             bundles: nsis
+            ext: exe
           - os: ubuntu-24.04
             bundles: deb
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
+      - name: Check tag against app version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          [[ "$GITHUB_REF_NAME" == "v$version" || "$GITHUB_REF_NAME" == "V$version" ]]
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install both macOS targets
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Linux webview dependencies
         if: runner.os == 'Linux'
         run: |
@@ -39,15 +50,36 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - run: npm run tauri build -- --bundles ${{ matrix.bundles }}
-      - name: Archive macOS bundle
-        if: runner.os == 'macOS'
-        run: ditto -c -k --keepParent src-tauri/target/release/bundle/macos/DotPilot.app DotPilot-macOS.zip
-      - uses: actions/upload-artifact@v4
+      - run: npm run tauri build -- --bundles ${{ matrix.bundles }} ${{ matrix.args }}
+      - uses: actions/upload-artifact@v6
         with:
           name: DotPilot-${{ runner.os }}
           if-no-files-found: error
-          path: |
-            DotPilot-macOS.zip
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/bundle/deb/*.deb
+          path: src-tauri/target/**/release/bundle/${{ matrix.bundles }}/*.${{ matrix.ext || matrix.bundles }}
+
+  # 仅发布任务拥有写权限，所有平台成功后才对外发布。
+  release:
+    needs: desktop
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: DotPilot-*
+          path: artifacts
+          merge-multiple: true
+      - name: Publish installers and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir dist
+          find artifacts -type f -exec cp {} dist/ \;
+          cd dist
+          sha256sum *.dmg *.exe *.deb > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes \
+            --title "DotPilot $GITHUB_REF_NAME" \
+            *.dmg *.exe *.deb SHA256SUMS.txt
